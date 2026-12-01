@@ -380,7 +380,7 @@ spec:
           spec:
             initContainers:
             - name: node-ordering
-              image: iad.ocir.io/hpc_limited_availability/node-ordering:mpi-operator-port-2222-v0.1
+              image: iad.ocir.io/idxzjcdglx2s/node-ordering:mpi-operator-port-2222-v0.1
               volumeMounts:
               - name: node-ordering
                 mountPath: "/node-ordering"
