@@ -1,49 +1,107 @@
 ---
-# Shared RBAC resources for all active health check jobs
-# This manifest should be applied before any individual health check manifests
+# Shared RBAC for all active health check jobs.
+# Apply this manifest before any health check manifest, and delete it last.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: active-health-checks-runner
   namespace: monitoring
 ---
+# Rights inside the monitoring namespace, where all test workloads run
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: active-health-checks-runner
+  namespace: monitoring
+rules:
+  # Test Jobs: dcgm-diag, gpu-fryer, rvs
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "watch", "patch", "delete"]
+  # Test MPIJobs: nccl-tests, rccl-tests
+  - apiGroups: ["kubeflow.org"]
+    resources: ["mpijobs"]
+    verbs: ["create", "get", "list", "watch", "patch", "delete"]
+  # Kueue LocalQueues: nccl-tests, rccl-tests
+  - apiGroups: ["kueue.x-k8s.io"]
+    resources: ["localqueues"]
+    verbs: ["create", "get", "list", "watch", "patch"]
+  # IMEX channel for the BM.GPU.GB200-v2.4 NCCL test
+  - apiGroups: ["resource.nvidia.com"]
+    resources: ["computedomains"]
+    verbs: ["create", "get", "list", "watch", "patch"]
+  # Test output
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  # RVS test configuration
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create", "get", "list", "patch", "delete"]
+  # Preemption events of NCCL and RCCL workers
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: active-health-checks-runner
+  namespace: monitoring
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: active-health-checks-runner
+subjects:
+  - kind: ServiceAccount
+    name: active-health-checks-runner
+    namespace: monitoring
+---
+# Cluster-wide rights: node selection, result labels and the Kueue cluster objects of the NCCL and RCCL checks
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: active-health-checks-runner-role
 rules:
-  # Required by: dcgm-diag, gpu-fryer, rvs (batch jobs)
-  - apiGroups: ["batch"]
-    resources: ["jobs"]
-    verbs: ["create", "get", "list", "watch", "update", "patch", "delete"]
-  # Required by: nccl-tests, rccl-tests (MPI jobs)
-  - apiGroups: ["kubeflow.org"]
-    resources: ["mpijobs"]
-    verbs: ["create", "get", "list", "watch", "update", "patch", "delete"]
-  # Required by: nccl-tests, rccl-tests (Kueue scheduling)
-  - apiGroups: ["kueue.x-k8s.io"]
-    resources: ["resourceflavors", "clusterqueues", "localqueues"]
-    verbs: ["create", "get", "list", "watch", "update", "patch", "delete"]
-  # Required by: all health checks (pod monitoring)
+  # The idle check reads the GPU requests of pods on each node, in all namespaces
   - apiGroups: [""]
     resources: ["pods"]
     verbs: ["get", "list", "watch"]
-  # Required by: dcgm-diag, gpu-fryer, rvs (reading test output)
-  - apiGroups: [""]
-    resources: ["pods/log"]
-    verbs: ["get"]
-  # Required by: all health checks (node labeling)
+  # Node selection and result labels
   - apiGroups: [""]
     resources: ["nodes"]
-    verbs: ["get", "list", "watch", "patch", "update"]
-  # Required by: rvs (event reporting)
-  - apiGroups: [""]
-    resources: ["events"]
-    verbs: ["get", "list", "watch", "create", "update"]
-  # Required by: rvs (test configuration)
-  - apiGroups: [""]
-    resources: ["configmaps"]
-    verbs: ["create", "get", "list", "delete"]
+    verbs: ["get", "list", "watch", "patch"]
+  # create cannot be limited by name
+  - apiGroups: ["kueue.x-k8s.io"]
+    resources: ["resourceflavors", "clusterqueues"]
+    verbs: ["create"]
+  # Only the health check flavors and queues can be read and changed
+  - apiGroups: ["kueue.x-k8s.io"]
+    resources: ["resourceflavors"]
+    verbs: ["get", "patch"]
+    resourceNames:
+      - active-health-checks-bm-gpu-gb200-4
+      - active-health-checks-bm-gpu-4-8
+      - active-health-checks-bm-gpu-h100-8
+      - active-health-checks-bm-gpu-a100-v2-8
+      - active-health-checks-bm-gpu-b200-8
+      - active-health-checks-bm-gpu-b4-8
+      - active-health-checks-bm-gpu-h200-8
+      - active-health-checks-bm-gpu-gb200-v2.4
+      - active-health-checks-bm-gpu-mi300x-8
+  - apiGroups: ["kueue.x-k8s.io"]
+    resources: ["clusterqueues"]
+    verbs: ["get", "patch"]
+    resourceNames:
+      - active-health-checks-bm-gpu-gb200-4-nccl-tests-queue
+      - active-health-checks-bm-gpu-4-8-nccl-tests-queue
+      - active-health-checks-bm-gpu-h100-8-nccl-tests-queue
+      - active-health-checks-bm-gpu-a100-v2-8-nccl-tests-queue
+      - active-health-checks-bm-gpu-b200-8-nccl-tests-queue
+      - active-health-checks-bm-gpu-b4-8-nccl-tests-queue
+      - active-health-checks-bm-gpu-h200-8-nccl-tests-queue
+      - active-health-checks-bm-gpu-gb200-v2.4-nccl-tests-queue
+      - active-health-checks-bm-gpu-mi300x-8-rccl-tests-queue
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

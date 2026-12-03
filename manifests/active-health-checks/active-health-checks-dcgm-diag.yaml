@@ -8,42 +8,7 @@ globalDefault: false
 preemptionPolicy: PreemptLowerPriority
 description: "Very low priority for active health check jobs to be preempted by others"
 ---
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: active-health-checks-runner
-  namespace: monitoring
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: active-health-checks-runner-role
-rules:
-  - apiGroups: ["batch"]
-    resources: ["jobs"]
-    verbs: ["create", "get", "list", "watch", "update", "patch", "delete"]
-  - apiGroups: [""]
-    resources: ["pods"]
-    verbs: ["get", "list", "watch"]
-  - apiGroups: [""]
-    resources: ["pods/log"]
-    verbs: ["get"]
-  - apiGroups: [""]
-    resources: ["nodes"]
-    verbs: ["get", "list", "watch", "patch", "update"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: active-health-checks-runner-role-binding
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: active-health-checks-runner-role
-subjects:
-  - kind: ServiceAccount
-    name: active-health-checks-runner
-    namespace: monitoring
+# NOTE: Requires active-health-checks-rbac.yaml to be applied first
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -54,77 +19,70 @@ spec:
   schedule: "0 * * * *"
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 300
-  successfulJobsHistoryLimit: 0
-  failedJobsHistoryLimit: 0
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
   jobTemplate:
     spec:
-      backoffLimit: 1
+      # A rerun would start a second test, so failures are not retried
+      backoffLimit: 0
       template:
         spec:
           serviceAccountName: active-health-checks-runner
-          restartPolicy: OnFailure
+          restartPolicy: Never
           containers:
           - name: applier
-            image: iad.ocir.io/idxzjcdglx2s/kubectl:latest
+            image: iad.ocir.io/idxzjcdglx2s/kubectl:latest@sha256:5d3a26fb4a9d5874dfc0c1c31360787b6e1d7c433ca789622626aa0dbfaaf6d4
             command: ["/bin/sh", "-c"]
             args:
             - |
               set -euo pipefail
               JOB_NAME="active-health-checks-dcgm-diag-$(date +%s)"
+              LABEL="oke.oraclecloud.com/active-health-checks-dcgm-diag"
               echo "[applier] Creating DCGM Diagnostics Job: $JOB_NAME"
-              
-              # Check which nodes were tested recently and should be excluded
+
+              # Candidate nodes are schedulable, Ready, have no GPU in use, and were not tested today
               current_date=$(date -u +%Y-%m-%d)
-              excluded_nodes=""
               available_nodes=""
-              idle_candidates=""
-              gpu_nodes=$(kubectl get nodes -l nvidia.com/gpu=true -o jsonpath='{range .items[*]}{.metadata.name}{" "}{end}' | tr ' ' '\n' | grep -v '^$')
-              
+              gpu_nodes=$(kubectl get nodes -l nvidia.com/gpu=true -o jsonpath='{range .items[*]}{.metadata.name}{" "}{end}')
+
               for node in $gpu_nodes; do
-                gpu_usage=$(kubectl get pods -A --field-selector spec.nodeName=$node -o jsonpath='{range .items[*]}{range .spec.containers[*]}{.resources.requests.nvidia\\.com/gpu}{"\n"}{end}{end}' 2>/dev/null | awk 'NF{sum+=$1+0} END{print sum+0}')
-                if [ "$gpu_usage" -eq 0 ] 2>/dev/null; then
-                  echo "[applier] Node $node is idle (allocated GPU usage = 0)"
-                  idle_candidates="$idle_candidates $node"
-                else
+                state=$(kubectl get node "$node" -o jsonpath='{.spec.unschedulable}|{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)
+                if [ "${state%%|*}" = "true" ]; then
+                  echo "[applier] Node $node is cordoned - skipping"
+                  continue
+                fi
+                if [ "${state#*|}" != "True" ]; then
+                  echo "[applier] Node $node is not Ready - skipping"
+                  continue
+                fi
+                gpu_usage=$(kubectl get pods -A --field-selector "spec.nodeName=$node,status.phase!=Succeeded,status.phase!=Failed" -o jsonpath='{range .items[*]}{range .spec.containers[*]}{.resources.requests.nvidia\.com/gpu}{"\n"}{end}{end}' 2>/dev/null | awk 'NF{sum+=$1+0} END{print sum+0}')
+                if ! [ "$gpu_usage" -eq 0 ] 2>/dev/null; then
                   echo "[applier] Node $node currently uses $gpu_usage GPU(s) - skipping"
+                  continue
                 fi
-              done
-              
-              for node in $idle_candidates; do
-                last_run_label=$(kubectl get node "$node" -o jsonpath='{.metadata.labels.oke\.oraclecloud\.com/active-health-checks-dcgm-diag-last-run}' 2>/dev/null || echo "")
-                if [ -n "$last_run_label" ]; then
-                  last_run_date=$(echo "$last_run_label" | cut -d'T' -f1)
-                  if [ "$last_run_date" = "$current_date" ]; then
-                    echo "[applier] Excluding node $node from scheduling - tested today"
-                    excluded_nodes="$excluded_nodes $node"
-                  else
-                    echo "[applier] Node $node available for testing - last tested on $last_run_date"
-                    available_nodes="$available_nodes $node"
-                  fi
-                else
-                  echo "[applier] Node $node available for testing - no previous test timestamp found"
-                  available_nodes="$available_nodes $node"
+                last_run_label=$(kubectl get node "$node" -o jsonpath='{.metadata.labels.oke\.oraclecloud\.com/active-health-checks-dcgm-diag-last-run}' 2>/dev/null || true)
+                if [ -n "$last_run_label" ] && [ "${last_run_label%%T*}" = "$current_date" ]; then
+                  echo "[applier] Node $node was tested today - skipping"
+                  continue
                 fi
+                echo "[applier] Node $node is idle and available for testing"
+                available_nodes="$available_nodes $node"
               done
-              
-              # Count available nodes
-              available_count=$(echo "$available_nodes" | tr ' ' '\n' | grep -v '^$' | wc -l)
-              echo "[applier] Found $available_count available nodes for testing"
-              if [ $available_count -eq 0 ]; then
+
+              # DCGM diagnostics test one node at a time
+              test_node=$(echo "$available_nodes" | awk '{print $1}')
+              if [ -z "$test_node" ]; then
                 echo "[applier] No idle nodes available; skipping job creation"
                 exit 0
               fi
-              
-              # For DCGM diagnostics, we test one node at a time
-              test_node=$(echo "$available_nodes" | tr ' ' '\n' | grep -v '^$' | head -n1)
               echo "[applier] Selected node $test_node for DCGM diagnostics test"
-              
-              # Get GPU count for the node
-              gpu_count=$(kubectl get node "$test_node" -o jsonpath='{.status.capacity.nvidia\.com/gpu}' 2>/dev/null || echo "8")
-              echo "[applier] Node $test_node has $gpu_count GPUs"
-              
-              # Create Kubernetes Job for DCGM diagnostics
-              # We use a lightweight image with jq and chroot to run the host command
+
+              # Request the allocatable GPUs so no other GPU pod starts on the node. dcgmi still tests all GPUs on the host,
+              # so a node with an unhealthy GPU (allocatable lower than capacity) is diagnosed too.
+              gpu_count=$(kubectl get node "$test_node" -o jsonpath='{.status.allocatable.nvidia\.com/gpu}' 2>/dev/null || true)
+              gpu_count=${gpu_count:-0}
+              echo "[applier] Node $test_node has $gpu_count allocatable GPUs"
+
               cat <<EOF | kubectl apply -f -
               apiVersion: batch/v1
               kind: Job
@@ -134,6 +92,12 @@ spec:
               spec:
                 backoffLimit: 0
                 ttlSecondsAfterFinished: 300
+                # A preempted or evicted test pod is replaced instead of failing the Job
+                podFailurePolicy:
+                  rules:
+                  - action: Ignore
+                    onPodConditions:
+                    - type: DisruptionTarget
                 template:
                   metadata:
                     labels:
@@ -153,27 +117,27 @@ spec:
                       effect: NoSchedule
                     containers:
                     - name: dcgm-diag
-                      image: alpine:latest
+                      image: alpine:3.24.4
                       command: ["/bin/sh", "-c"]
                       args:
                       - |
-                        set -e
-                        # Install jq for JSON parsing
-                        apk add --no-cache jq
-                        
                         # Run dcgmi command on the host using chroot
                         echo "Running DCGM diagnostics on host..."
-                        chroot /host /usr/bin/dcgmi diag -r 3 --statsonfail --json > /tmp/dcgm-output.json
-                        
-                        # Display the output
+                        rc=0
+                        chroot /host /usr/bin/dcgmi diag -r 3 --statsonfail --json > /tmp/dcgm-output.json || rc=\$?
+
+                        # Print the result also on failure, so the logs show which test failed
                         cat /tmp/dcgm-output.json
+                        exit \$rc
                       resources:
                         limits:
                           cpu: "32"
                           memory: 256Gi
+                          nvidia.com/gpu: $gpu_count
                         requests:
                           cpu: "16"
                           memory: 128Gi
+                          nvidia.com/gpu: $gpu_count
                       securityContext:
                         privileged: true
                       volumeMounts:
@@ -191,71 +155,65 @@ spec:
                       hostPath:
                         path: /dev/infiniband
               EOF
-              
+
               echo "[applier] Waiting for Job $JOB_NAME to complete..."
-              
-              # Wait for job to complete
-              result="fail"
-              for i in $(seq 1 360); do # up to 1 hour (diagnostics can take time)
-                job_status=$(kubectl get job -n monitoring "$JOB_NAME" -o jsonpath='{.status.conditions[?(@.type=="Complete")].status}' 2>/dev/null || echo "")
-                job_failed=$(kubectl get job -n monitoring "$JOB_NAME" -o jsonpath='{.status.conditions[?(@.type=="Failed")].status}' 2>/dev/null || echo "")
-                
+              result=""
+              for _ in $(seq 1 360); do # up to 1 hour (diagnostics can take time)
+                job_status=$(kubectl get job -n monitoring "$JOB_NAME" -o jsonpath='{.status.conditions[?(@.type=="Complete")].status}' 2>/dev/null || true)
+                job_failed=$(kubectl get job -n monitoring "$JOB_NAME" -o jsonpath='{.status.conditions[?(@.type=="Failed")].status}' 2>/dev/null || true)
                 if [ "$job_status" = "True" ]; then
                   echo "[applier] Job completed successfully"
-                  # Get the pod logs to check DCGM test results
-                  pod_name=$(kubectl get pods -n monitoring -l job-name="$JOB_NAME" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")
-                  if [ -n "$pod_name" ]; then
-                    echo "[applier] Checking logs from pod $pod_name"
-                    logs=$(kubectl logs -n monitoring "$pod_name" 2>/dev/null || echo "")
-                    
-                    # Parse JSON output to check all status fields
-                    # Extract JSON from logs (skip any non-JSON output before it)
-                    json_output=$(echo "$logs" | sed -n '/{/,/}/p')
-                    
-                    if [ -n "$json_output" ]; then
-                      # Check if any status field has "Fail" (case-insensitive)
-                      # We need to check all "status" fields in the JSON
-                      fail_count=$(echo "$json_output" | grep -i '"status"' | grep -i '"fail"' | wc -l)
-                      
-                      if [ "$fail_count" -gt 0 ]; then
-                        echo "[applier] DCGM diagnostics FAILED - Found $fail_count failed status checks"
-                        result="fail"
-                      else
-                        echo "[applier] DCGM diagnostics PASSED - All status checks passed"
-                        result="pass"
-                      fi
-                    else
-                      echo "[applier] DCGM diagnostics FAILED - Could not parse JSON output"
-                      result="fail"
-                    fi
+                  logs=$(kubectl logs -n monitoring "job/$JOB_NAME" 2>/dev/null || true)
+                  json_output=$(echo "$logs" | sed -n '/{/,/}/p')
+                  if [ -z "$json_output" ]; then
+                    echo "[applier] DCGM diagnostics FAILED - Could not parse JSON output"
+                    result=fail
                   else
-                    echo "[applier] Could not find pod for job"
-                    result="fail"
+                    # grep exits 1 on no match, which set -e would treat as an error on a passing run
+                    fail_count=$(echo "$json_output" | grep -i '"status"' | grep -ci '"fail"' || true)
+                    if [ "$fail_count" -gt 0 ]; then
+                      echo "[applier] DCGM diagnostics FAILED - Found $fail_count failed status checks"
+                      result=fail
+                    else
+                      echo "[applier] DCGM diagnostics PASSED - All status checks passed"
+                      result=pass
+                    fi
                   fi
                   break
                 elif [ "$job_failed" = "True" ]; then
                   echo "[applier] Job failed"
-                  result="fail"
+                  logs=$(kubectl logs -n monitoring "job/$JOB_NAME" 2>/dev/null || true)
+                  result=fail
                   break
                 fi
-                
                 sleep 10
               done
-              
-              echo "[applier] Result for $JOB_NAME: $result"
-              echo "[applier] Test node: $test_node"
-              
-              # Label the node with test results
-              timestamp=$(date -u +%Y-%m-%dT%H-%M-%SZ)
-              echo "[applier] Labeling node $test_node with oke.oraclecloud.com/active-health-checks-dcgm-diag=$result"
-              kubectl label node "$test_node" "oke.oraclecloud.com/active-health-checks-dcgm-diag=$result" --overwrite
-              echo "[applier] Labeling node $test_node with oke.oraclecloud.com/active-health-checks-dcgm-diag-last-run=$timestamp"
-              kubectl label node "$test_node" "oke.oraclecloud.com/active-health-checks-dcgm-diag-last-run=$timestamp" --overwrite
-              
-              if [ "$result" = "fail" ]; then
-                echo "[applier] DCGM diagnostics test failed but node has been labeled"
-                exit 0
-              fi
-              
-              echo "[applier] DCGM diagnostics test completed successfully"
 
+              # A preempted test pod can exit 0 and be deleted, so the Job ends with no test output to judge
+              if [ "$result" = "fail" ] && [ -z "${logs:-}" ]; then
+                preempted=$(kubectl get events -n monitoring --field-selector reason=Preempted -o jsonpath='{range .items[*]}{.involvedObject.name}{"\n"}{end}' 2>/dev/null | grep -c "^$JOB_NAME-" || true)
+                if [ "${preempted:-0}" -gt 0 ]; then
+                  echo "[applier] The test pod was preempted, so the result is not counted"
+                  result=timeout
+                fi
+              fi
+
+              # A test that never finished says nothing about the node. Record the attempt so the next run picks another node.
+              if [ -z "$result" ]; then
+                echo "[applier] Timed out waiting for Job $JOB_NAME; deleting it"
+                kubectl delete job -n monitoring "$JOB_NAME" --ignore-not-found --wait=false
+                result=timeout
+              fi
+              echo "[applier] Result for $JOB_NAME: $result"
+
+              timestamp=$(date -u +%Y-%m-%dT%H-%M-%SZ)
+              echo "[applier] Labeling node $test_node with $LABEL=$result and $LABEL-last-run=$timestamp"
+              kubectl label node "$test_node" "$LABEL=$result" "$LABEL-last-run=$timestamp" --overwrite
+
+              if [ "$result" = "fail" ]; then
+                # Keep the test output in this log; a failed run is kept by failedJobsHistoryLimit
+                echo "[applier] DCGM output:"
+                echo "${logs:-}"
+                exit 1
+              fi
+              echo "[applier] DCGM diagnostics test completed with result: $result"
