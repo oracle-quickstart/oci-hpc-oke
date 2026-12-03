@@ -172,6 +172,10 @@ variableGroups:
       - bastion_service_allowed_cidrs
       - bastion_service_max_session_ttl
       - bastion_service_allow_worker_ssh
+      - deploy_warpgate
+      - warpgate_hostname_prefix
+      - enable_warpgate_ssh_access
+      - warpgate_operator_group_name
 
   - title: Cluster
     variables:
@@ -473,10 +477,7 @@ variables:
     description: "Use the default identity domain of the tenancy. Disable to select a different identity domain."
     type: boolean
     default: true
-    visible:
-      or:
-        - create_policies
-        - create_dynamic_group
+    visible: true
   identity_domain_compartment_id:
     title: Identity Domain Compartment
     description: "Select the compartment where your identity domain is located."
@@ -863,6 +864,33 @@ variables:
     type: boolean
     default: true
     visible: ${create_vcn}
+
+  # Warpgate
+  deploy_warpgate:
+    title: Enable web-based terminal access over HTTPS (Warpgate)
+    type: boolean
+    default: false
+    description: Deploy a gateway on the public Ubuntu bastion for the private operator. Only web-based terminal access over HTTPS is enabled by default.
+  warpgate_hostname_prefix:
+    title: Warpgate hostname prefix
+    type: string
+    default: cluster
+    required: true
+    description: Use 1-63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.
+    pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+    visible: ${deploy_warpgate}
+  enable_warpgate_ssh_access:
+    title: Enable Warpgate SSH access
+    type: boolean
+    default: false
+    description: Enable native SSH access on TCP port 2222. By default, only web-based terminal access over HTTPS is enabled.
+    visible: ${deploy_warpgate}
+  warpgate_operator_group_name:
+    title: Warpgate operator group name
+    type: string
+    required: false
+    description: Existing group in the selected identity domain whose members can open the operator shell. Omit for administrators-only access.
+    visible: ${deploy_warpgate}
 
   # Bastion
   create_bastion:

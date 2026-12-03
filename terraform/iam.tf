@@ -33,12 +33,12 @@ locals {
   existing_dg_id                 = try(coalesce(var.dynamic_group_id, var.dynamic_group_id_input), null)
   should_create_dg               = var.create_dynamic_group && !var.use_existing_dynamic_group && local.existing_dg_id == null
   lookup_identity_domain         = local.existing_dg_id == null && (var.create_policies || local.should_create_dg)
-  lookup_default_identity_domain = local.lookup_identity_domain && (var.use_default_identity_domain || var.identity_domain_id == null)
+  lookup_default_identity_domain = (local.lookup_identity_domain && (var.use_default_identity_domain || var.identity_domain_id == null)) || (var.deploy_warpgate && var.identity_domain_id == null)
   selected_identity_domain_id = try(
     var.identity_domain_id != null ? var.identity_domain_id : one(data.oci_identity_domains.default[0].domains[*].id),
     null
   )
-  lookup_identity_domain_id = local.lookup_identity_domain && local.selected_identity_domain_id != null
+  lookup_identity_domain_id = (local.lookup_identity_domain || var.deploy_warpgate) && local.selected_identity_domain_id != null
   idcs_endpoint = try(coalesce(
     try(one(data.oci_identity_domain.selected[*].url), null),
     try(one(data.oci_identity_domains.default[0].domains[*].url), null),
@@ -47,7 +47,7 @@ locals {
   # Some Oracle tenancies do not expose a default identity domain, or do not
   # expose an IDCS endpoint for it. Fall back to the classic tenancy
   # dynamic-group path in those cases.
-  use_identity_domain = local.lookup_identity_domain_id && local.idcs_endpoint != null
+  use_identity_domain = local.lookup_identity_domain && local.lookup_identity_domain_id && local.idcs_endpoint != null
 
   domain_name = try(one(data.oci_identity_domain.selected[*].display_name), null)
 
