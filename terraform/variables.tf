@@ -463,6 +463,11 @@ variable "node_problem_detector_nvidia_non_nvlink_shapes" {
     "BM.GPU.A10.4",
     "VM.GPU.A10.1",
     "VM.GPU.A10.2",
+    "VM.GPU.A100.80G.1",
+    "VM.GPU.A100.40G.1",
+    "VM.GPU.A100.B40G.1",
+    "VM.GPU3.1",
+    "VM.GPU2.1",
   ]
   description = "NVIDIA GPU shapes without NVLink. Node Problem Detector returns OK without starting the NVLink command on these shapes."
 }
