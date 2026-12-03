@@ -260,6 +260,8 @@ module "node_problem_detector_nvidia" {
     "--history-max 1",
     "--set-string 'env[0].name=OKE_NPD_NVIDIA_NON_RDMA_SHAPES_B64'",
     "--set-string 'env[0].value=${base64encode(jsonencode(var.node_problem_detector_nvidia_non_rdma_shapes))}'",
+    "--set-string 'env[1].name=OKE_NPD_NVIDIA_NON_NVLINK_SHAPES_B64'",
+    "--set-string 'env[1].value=${base64encode(jsonencode(var.node_problem_detector_nvidia_non_nvlink_shapes))}'",
   ]
   post_deployment_commands = []
 

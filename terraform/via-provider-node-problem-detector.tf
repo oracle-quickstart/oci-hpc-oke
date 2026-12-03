@@ -43,6 +43,15 @@ resource "helm_release" "node_problem_detector_nvidia" {
       value = base64encode(jsonencode(var.node_problem_detector_nvidia_non_rdma_shapes))
       type  = "string"
     },
+    {
+      name  = "env[1].name"
+      value = "OKE_NPD_NVIDIA_NON_NVLINK_SHAPES_B64"
+    },
+    {
+      name  = "env[1].value"
+      value = base64encode(jsonencode(var.node_problem_detector_nvidia_non_nvlink_shapes))
+      type  = "string"
+    },
   ]
   create_namespace  = true
   recreate_pods     = true

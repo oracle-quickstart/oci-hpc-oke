@@ -333,6 +333,7 @@ variableGroups:
     - install_node_problem_detector_kube_prometheus_stack
     - node_problem_detector_chart_version
     - node_problem_detector_nvidia_non_rdma_shapes
+    - node_problem_detector_nvidia_non_nvlink_shapes
     - prometheus_stack_chart_version
     - ingress_chart_version
     - install_grafana
@@ -1465,6 +1466,21 @@ variables:
       - VM.GPU3.4
       - VM.GPU2.1
       - BM.GPU.RTXPRO.8
+    visible:
+      and:
+      - install_monitoring
+      - monitoring_advanced_options
+  node_problem_detector_nvidia_non_nvlink_shapes:
+    title: NVIDIA non-NVLink NPD shapes
+    description: NVIDIA GPU shapes without NVLink. Node Problem Detector returns OK without starting the NVLink command on these shapes.
+    type: array
+    items:
+      type: string
+    unique_items: true
+    default:
+      - BM.GPU.A10.4
+      - VM.GPU.A10.1
+      - VM.GPU.A10.2
     visible:
       and:
       - install_monitoring

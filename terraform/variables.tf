@@ -457,6 +457,16 @@ variable "node_problem_detector_nvidia_non_rdma_shapes" {
   description = "NVIDIA GPU shapes without RDMA. Node Problem Detector returns OK without starting RDMA commands on these shapes."
 }
 
+variable "node_problem_detector_nvidia_non_nvlink_shapes" {
+  type = list(string)
+  default = [
+    "BM.GPU.A10.4",
+    "VM.GPU.A10.1",
+    "VM.GPU.A10.2",
+  ]
+  description = "NVIDIA GPU shapes without NVLink. Node Problem Detector returns OK without starting the NVLink command on these shapes."
+}
+
 variable "prometheus_stack_chart_version" {
   default = "93.0.0"
   type    = string

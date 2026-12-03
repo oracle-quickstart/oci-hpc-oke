@@ -624,13 +624,18 @@ settings:
             "imex",
         }
 
-        def load_shapes():
-            encoded_shapes = os.environ.get("OKE_NPD_NVIDIA_NON_RDMA_SHAPES_B64", "")
+        CHECK_GATES = {
+            **{check: ("OKE_NPD_NVIDIA_NON_RDMA_SHAPES_B64", "RDMA") for check in RDMA_CHECKS},
+            "nvlink-speed": ("OKE_NPD_NVIDIA_NON_NVLINK_SHAPES_B64", "NVLink"),
+        }
+
+        def load_shapes(environment_variable, feature):
+            encoded_shapes = os.environ.get(environment_variable, "")
             if not encoded_shapes:
-                raise ValueError("OKE_NPD_NVIDIA_NON_RDMA_SHAPES_B64 is empty")
+                raise ValueError(f"{environment_variable} is empty")
             shapes = json.loads(base64.b64decode(encoded_shapes, validate=True))
             if not isinstance(shapes, list) or not all(isinstance(shape, str) for shape in shapes):
-                raise ValueError("the non-RDMA shape configuration must contain a JSON list of strings")
+                raise ValueError(f"the non-{feature} shape configuration must contain a JSON list of strings")
             return set(shapes)
 
         def get_shape():
@@ -650,18 +655,21 @@ settings:
             parser.add_argument("--check", required=True)
             args = parser.parse_args()
 
-            if args.check not in RDMA_CHECKS:
+            gate = CHECK_GATES.get(args.check)
+            if gate is None:
                 return RUN
 
+            environment_variable, feature = gate
+
             try:
-                non_rdma_shapes = load_shapes()
+                excluded_shapes = load_shapes(environment_variable, feature)
                 shape = get_shape()
             except (OSError, ValueError, json.JSONDecodeError) as error:
                 print(f"HealthcheckUnknown:: Cannot classify the node shape: {error}")
                 return UNKNOWN
 
-            if shape in non_rdma_shapes:
-                print(f"{args.check}: OK because RDMA does not apply to shape {shape}")
+            if shape in excluded_shapes:
+                print(f"{args.check}: OK because {feature} does not apply to shape {shape}")
                 return SKIP
 
             return RUN
@@ -838,12 +846,13 @@ settings:
         host_uv_path=${uv_path#/host}
         work_log="$work_dir/output.log"
         shape_gate_rc=$NONOK
-        if [ -n "${OKE_NPD_NVIDIA_NON_RDMA_SHAPES_B64:-}" ]; then
+        if [ -n "${OKE_NPD_NVIDIA_NON_RDMA_SHAPES_B64:-}" ] || [ -n "${OKE_NPD_NVIDIA_NON_NVLINK_SHAPES_B64:-}" ]; then
             if nsenter -n/host/proc/1/ns/net \
                 chroot /host \
                 env \
                 UV_CACHE_DIR=/var/cache/oke-npd/uv \
                 OKE_NPD_NVIDIA_NON_RDMA_SHAPES_B64="$OKE_NPD_NVIDIA_NON_RDMA_SHAPES_B64" \
+                OKE_NPD_NVIDIA_NON_NVLINK_SHAPES_B64="${OKE_NPD_NVIDIA_NON_NVLINK_SHAPES_B64:-}" \
                 "$host_uv_path" run \
                 "$host_scripts_dir/oke_shape_gate.py" \
                 --check "$healthcheck_type" >"$work_log" 2>&1
