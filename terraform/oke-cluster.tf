@@ -329,7 +329,7 @@ data "oci_core_image" "operator_selected" {
 
 module "oke" {
   source  = "oracle-terraform-modules/oke/oci"
-  version = "5.5.2"
+  version = "5.5.3"
 
   providers = { oci.home = oci.home }
 
