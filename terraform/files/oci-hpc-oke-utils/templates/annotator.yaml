@@ -68,7 +68,7 @@ spec:
           emptyDir: {}
       containers:
         - name: annotator
-          image: "{{ .Values.annotator.image.repository }}:{{ .Values.annotator.image.tag }}"
+          image: "{{ .Values.annotator.image.repository }}{{ if .Values.annotator.image.digest }}@{{ .Values.annotator.image.digest }}{{ else }}:{{ .Values.annotator.image.tag }}{{ end }}"
           imagePullPolicy: {{ .Values.annotator.image.pullPolicy }}
           command: ["uv", "run", "/scripts/annotator.py"]
           volumeMounts:

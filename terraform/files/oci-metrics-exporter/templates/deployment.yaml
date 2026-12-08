@@ -32,7 +32,7 @@ spec:
       {{- end }}
       initContainers:
         - name: copy-uv
-          image: "{{ .Values.telegraf.uvImage.repository }}:{{ .Values.telegraf.uvImage.tag }}"
+          image: "{{ .Values.telegraf.uvImage.repository }}{{ if .Values.telegraf.uvImage.digest }}@{{ .Values.telegraf.uvImage.digest }}{{ else }}:{{ .Values.telegraf.uvImage.tag }}{{ end }}"
           command: ["/bin/sh", "-c"]
           args: ["cp /usr/local/bin/uv /uv-bin/uv"]
           volumeMounts:
@@ -40,7 +40,7 @@ spec:
               mountPath: /uv-bin
       containers:
         - name: telegraf
-          image: "{{ .Values.telegraf.image.repository }}:{{ .Values.telegraf.image.tag }}"
+          image: "{{ .Values.telegraf.image.repository }}{{ if .Values.telegraf.image.digest }}@{{ .Values.telegraf.image.digest }}{{ else }}:{{ .Values.telegraf.image.tag }}{{ end }}"
           imagePullPolicy: {{ .Values.telegraf.image.pullPolicy }}
           command:
             - telegraf

@@ -448,7 +448,7 @@ variable "ingress_chart_version" {
 }
 
 variable "oke_ons_webhook_chart_version" {
-  default = "0.1.0"
+  default = "0.1.1"
   type    = string
 }
 
@@ -458,7 +458,7 @@ variable "setup_oci_metrics_exporter" {
 }
 
 variable "oci_metrics_exporter_chart_version" {
-  default = "0.1.0"
+  default = "0.1.1"
   type    = string
 }
 

@@ -72,7 +72,7 @@ spec:
           emptyDir: {}
       initContainers:
         - name: gpu-info
-          image: "{{ .Values.labeler.image.repository }}:{{ .Values.labeler.image.tag }}"
+          image: "{{ .Values.labeler.image.repository }}{{ if .Values.labeler.image.digest }}@{{ .Values.labeler.image.digest }}{{ else }}:{{ .Values.labeler.image.tag }}{{ end }}"
           command: ["/bin/sh", "-c"]
           args:
             - |
@@ -97,7 +97,7 @@ spec:
               memory: 64Mi
       containers:
         - name: labeler
-          image: "{{ .Values.labeler.image.repository }}:{{ .Values.labeler.image.tag }}"
+          image: "{{ .Values.labeler.image.repository }}{{ if .Values.labeler.image.digest }}@{{ .Values.labeler.image.digest }}{{ else }}:{{ .Values.labeler.image.tag }}{{ end }}"
           imagePullPolicy: {{ .Values.labeler.image.pullPolicy }}
           command: ["uv", "run", "/scripts/labeler.py"]
           volumeMounts:

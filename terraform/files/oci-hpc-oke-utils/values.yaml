@@ -3,6 +3,8 @@ labeler:
   image:
     repository: ghcr.io/astral-sh/uv
     tag: "0.7.12-python3.12-bookworm-slim"
+    # Takes precedence over tag. Update both together.
+    digest: "sha256:a071e4d58c7697cda6f8a8c3e64c2ffdf2b9246c6991dbd92d3c3b5ae61b5d9a"
     pullPolicy: IfNotPresent
   imagePullSecrets: []
   tolerations:
@@ -62,6 +64,8 @@ annotator:
   image:
     repository: ghcr.io/astral-sh/uv
     tag: "0.7.12-python3.12-bookworm-slim"
+    # Takes precedence over tag. Update both together.
+    digest: "sha256:a071e4d58c7697cda6f8a8c3e64c2ffdf2b9246c6991dbd92d3c3b5ae61b5d9a"
     pullPolicy: IfNotPresent
   imagePullSecrets: []
   tolerations:
@@ -135,6 +139,8 @@ hostexec:
   image:
     repository: ghcr.io/astral-sh/uv
     tag: "0.7.12-python3.12-bookworm-slim"
+    # Takes precedence over tag. Update both together.
+    digest: "sha256:a071e4d58c7697cda6f8a8c3e64c2ffdf2b9246c6991dbd92d3c3b5ae61b5d9a"
     pullPolicy: IfNotPresent
     resources:
       requests:
