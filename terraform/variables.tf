@@ -1560,3 +1560,33 @@ variable "deploy_to_oke_from_orm" {
   default     = false
   description = "Should be set to true when deploying the stack from Oracle Resource Manager."
 }
+
+# Warpgate
+variable "deploy_warpgate" {
+  type        = bool
+  default     = false
+  description = "Deploy a Warpgate gateway on the Ubuntu bastion for the private operator. Only web-based terminal access is enabled by default. Access requires a group in the selected OCI identity domain."
+}
+
+variable "warpgate_hostname_prefix" {
+  type        = string
+  default     = "cluster"
+  description = "Hostname prefix for the Warpgate gateway, before the bastion IP and wildcard DNS domain."
+
+  validation {
+    condition     = can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.warpgate_hostname_prefix))
+    error_message = "warpgate_hostname_prefix must be 1-63 lowercase letters, digits, or hyphens, and must start and end with a letter or digit."
+  }
+}
+
+variable "enable_warpgate_ssh_access" {
+  type        = bool
+  default     = false
+  description = "Enable native Warpgate SSH access on TCP port 2222. By default, only web-based terminal access over HTTPS is enabled. Requires deploy_warpgate."
+}
+
+variable "warpgate_operator_group_name" {
+  type        = string
+  default     = null
+  description = "Name of an existing group in the selected OCI identity domain. Its members can open the operator shell. Omit for administrators-only access."
+}
