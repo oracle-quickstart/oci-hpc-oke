@@ -46,7 +46,7 @@ spec:
           emptyDir: {}
       containers:
         - name: controller
-          image: "{{ .Values.labeler.image.repository }}:{{ .Values.labeler.image.tag }}"
+          image: "{{ .Values.labeler.image.repository }}{{ if .Values.labeler.image.digest }}@{{ .Values.labeler.image.digest }}{{ else }}:{{ .Values.labeler.image.tag }}{{ end }}"
           imagePullPolicy: {{ .Values.labeler.image.pullPolicy }}
           command: ["uv", "run", "/scripts/controller.py"]
           volumeMounts:

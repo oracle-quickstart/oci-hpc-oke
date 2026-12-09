@@ -28,7 +28,7 @@ spec:
       serviceAccountName: {{ include "oke-ons-webhook.fullname" . }}-sa
       containers:
         - name: {{ .Chart.Name }}
-          image: "{{ .Values.deploy.image.repository }}:{{ .Values.deploy.image.tag }}"
+          image: "{{ .Values.deploy.image.repository }}{{ if .Values.deploy.image.digest }}@{{ .Values.deploy.image.digest }}{{ else }}:{{ .Values.deploy.image.tag }}{{ end }}"
           args: ["/bin/sh", "-c", "uv run /app/script.py"]
           imagePullPolicy: {{ .Values.deploy.image.pullPolicy }}
           volumeMounts:
