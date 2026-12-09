@@ -8,48 +8,7 @@ globalDefault: false
 preemptionPolicy: PreemptLowerPriority
 description: "Very low priority for active health check jobs to be preempted by others"
 ---
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: active-health-checks-runner
-  namespace: monitoring
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: active-health-checks-runner-role
-rules:
-  - apiGroups: ["batch"]
-    resources: ["jobs"]
-    verbs: ["create", "get", "list", "watch", "update", "patch", "delete"]
-  - apiGroups: [""]
-    resources: ["pods"]
-    verbs: ["get", "list", "watch"]
-  - apiGroups: [""]
-    resources: ["pods/log"]
-    verbs: ["get"]
-  - apiGroups: [""]
-    resources: ["nodes"]
-    verbs: ["get", "list", "watch", "patch", "update"]
-  - apiGroups: [""]
-    resources: ["events"]
-    verbs: ["get", "list", "watch", "create", "update"]
-  - apiGroups: [""]
-    resources: ["configmaps"]
-    verbs: ["create", "get", "list", "delete"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: active-health-checks-runner-role-binding
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: active-health-checks-runner-role
-subjects:
-  - kind: ServiceAccount
-    name: active-health-checks-runner
-    namespace: monitoring
+# NOTE: Requires active-health-checks-rbac.yaml to be applied first
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -60,76 +19,74 @@ spec:
   schedule: "0 * * * *"
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 300
-  successfulJobsHistoryLimit: 0
-  failedJobsHistoryLimit: 0
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
   jobTemplate:
     spec:
-      backoffLimit: 1
+      # A rerun would start a second test, so failures are not retried
+      backoffLimit: 0
       template:
         spec:
           serviceAccountName: active-health-checks-runner
-          restartPolicy: OnFailure
+          restartPolicy: Never
           containers:
           - name: applier
-            image: iad.ocir.io/idxzjcdglx2s/kubectl:latest
+            image: iad.ocir.io/idxzjcdglx2s/kubectl:latest@sha256:5d3a26fb4a9d5874dfc0c1c31360787b6e1d7c433ca789622626aa0dbfaaf6d4
             command: ["/bin/sh", "-c"]
             args:
             - |
               set -euo pipefail
               JOB_NAME="active-health-checks-rvs-$(date +%s)"
+              LABEL="oke.oraclecloud.com/active-health-checks-rvs"
               echo "[applier] Creating RVS (ROCm Validation Suite) Job: $JOB_NAME"
-              
-              # Check which nodes were tested recently and should be excluded
+
+              # Candidate nodes are schedulable, Ready, have all GPUs allocatable and none in use, and were not tested today.
+              # One call reads all nodes; the pod list runs only for nodes that pass the other checks.
               current_date=$(date -u +%Y-%m-%d)
-              excluded_nodes=""
-              available_nodes=""
-              idle_candidates=""
-              gpu_nodes=$(kubectl get nodes -l amd.com/gpu=true -o jsonpath='{range .items[*]}{.metadata.name}{" "}{end}' | tr ' ' '\n' | grep -v '^$')
-              
-              for node in $gpu_nodes; do
-                gpu_usage=$(kubectl get pods -A --field-selector spec.nodeName=$node -o jsonpath='{range .items[*]}{range .spec.containers[*]}{.resources.requests.amd\\.com/gpu}{"\n"}{end}{end}' 2>/dev/null | awk 'NF{sum+=$1+0} END{print sum+0}')
-                if [ "$gpu_usage" -eq 0 ] 2>/dev/null; then
-                  echo "[applier] Node $node is idle (allocated GPU usage = 0)"
-                  idle_candidates="$idle_candidates $node"
-                else
+              test_node=""
+              kubectl get nodes -l amd.com/gpu=true -o jsonpath='{range .items[*]}{.metadata.name}|{.spec.unschedulable}|{.status.conditions[?(@.type=="Ready")].status}|{.status.capacity.amd\.com/gpu}|{.status.allocatable.amd\.com/gpu}|{.metadata.labels.oke\.oraclecloud\.com/active-health-checks-rvs-last-run}{"\n"}{end}' > /tmp/nodes
+
+              while IFS='|' read -r node unschedulable ready capacity allocatable last_run_label; do
+                if [ "$unschedulable" = "true" ]; then
+                  echo "[applier] Node $node is cordoned - skipping"
+                  continue
+                fi
+                if [ "$ready" != "True" ]; then
+                  echo "[applier] Node $node is not Ready - skipping"
+                  continue
+                fi
+                # The test needs every GPU; fewer allocatable than capacity means the device plugin reports an unhealthy GPU
+                if [ -z "$capacity" ] || [ "$allocatable" != "$capacity" ]; then
+                  echo "[applier] Node $node has ${allocatable:-0} of ${capacity:-0} GPUs allocatable - skipping"
+                  continue
+                fi
+                if [ -n "$last_run_label" ] && [ "${last_run_label%%T*}" = "$current_date" ]; then
+                  echo "[applier] Node $node was tested today - skipping"
+                  continue
+                fi
+                gpu_usage=$(kubectl get pods -A --field-selector "spec.nodeName=$node,status.phase!=Succeeded,status.phase!=Failed" -o jsonpath='{range .items[*]}{range .spec.containers[*]}{.resources.requests.amd\.com/gpu}{"\n"}{end}{end}' 2>/dev/null | awk 'NF{sum+=$1+0} END{print sum+0}')
+                if ! [ "$gpu_usage" -eq 0 ] 2>/dev/null; then
                   echo "[applier] Node $node currently uses $gpu_usage GPU(s) - skipping"
+                  continue
                 fi
-              done
-              
-              for node in $idle_candidates; do
-                last_run_label=$(kubectl get node "$node" -o jsonpath='{.metadata.labels.oke\.oraclecloud\.com/active-health-checks-rvs-last-run}' 2>/dev/null || echo "")
-                if [ -n "$last_run_label" ]; then
-                  last_run_date=$(echo "$last_run_label" | cut -d'T' -f1)
-                  if [ "$last_run_date" = "$current_date" ]; then
-                    echo "[applier] Excluding node $node from scheduling - tested today"
-                    excluded_nodes="$excluded_nodes $node"
-                  else
-                    echo "[applier] Node $node available for testing - last tested on $last_run_date"
-                    available_nodes="$available_nodes $node"
-                  fi
-                else
-                  echo "[applier] Node $node available for testing - no previous test timestamp found"
-                  available_nodes="$available_nodes $node"
-                fi
-              done
-              
-              # Count available nodes
-              available_count=$(echo "$available_nodes" | tr ' ' '\n' | grep -v '^$' | wc -l)
-              echo "[applier] Found $available_count available nodes for testing"
-              if [ $available_count -eq 0 ]; then
+                # RVS tests one node at a time, so stop at the first idle node
+                echo "[applier] Node $node is idle and available for testing"
+                test_node=$node
+                break
+              done < /tmp/nodes
+
+              if [ -z "$test_node" ]; then
                 echo "[applier] No idle nodes available; skipping job creation"
                 exit 0
               fi
-              
-              # For RVS, we test one node at a time
-              test_node=$(echo "$available_nodes" | tr ' ' '\n' | grep -v '^$' | head -n1)
               echo "[applier] Selected node $test_node for RVS test"
-              
-              # Get GPU count for the node
-              gpu_count=$(kubectl get node "$test_node" -o jsonpath='{.status.capacity.amd\.com/gpu}' 2>/dev/null || echo "8")
+
+              gpu_count=$(kubectl get node "$test_node" -o jsonpath='{.status.capacity.amd\.com/gpu}' 2>/dev/null || true)
+              gpu_count=${gpu_count:-8}
               echo "[applier] Node $test_node has $gpu_count GPUs"
-              
-              # Create ConfigMap for RVS test configuration
+
+              # The test configuration is removed on every exit
+              trap 'kubectl delete configmap -n monitoring "rvs-config-$JOB_NAME" --ignore-not-found >/dev/null 2>&1 || true' EXIT
               cat <<EOF | kubectl apply -f -
               apiVersion: v1
               kind: ConfigMap
@@ -162,8 +119,7 @@ spec:
                     }
                   }
               EOF
-              
-              # Create Kubernetes Job for RVS
+
               cat <<EOF | kubectl apply -f -
               apiVersion: batch/v1
               kind: Job
@@ -173,6 +129,12 @@ spec:
               spec:
                 backoffLimit: 0
                 ttlSecondsAfterFinished: 300
+                # A preempted or evicted test pod is replaced instead of failing the Job
+                podFailurePolicy:
+                  rules:
+                  - action: Ignore
+                    onPodConditions:
+                    - type: DisruptionTarget
                 template:
                   metadata:
                     labels:
@@ -222,63 +184,59 @@ spec:
                           fieldRef:
                             fieldPath: spec.nodeName
               EOF
-              
+
               echo "[applier] Waiting for Job $JOB_NAME to complete..."
-              
-              # Wait for job to complete
-              result="fail"
-              for i in $(seq 1 180); do # up to 30 minutes
-                job_status=$(kubectl get job -n monitoring "$JOB_NAME" -o jsonpath='{.status.conditions[?(@.type=="Complete")].status}' 2>/dev/null || echo "")
-                job_failed=$(kubectl get job -n monitoring "$JOB_NAME" -o jsonpath='{.status.conditions[?(@.type=="Failed")].status}' 2>/dev/null || echo "")
-                
+              result=""
+              for _ in $(seq 1 180); do # up to 30 minutes
+                job_status=$(kubectl get job -n monitoring "$JOB_NAME" -o jsonpath='{.status.conditions[?(@.type=="Complete")].status}' 2>/dev/null || true)
+                job_failed=$(kubectl get job -n monitoring "$JOB_NAME" -o jsonpath='{.status.conditions[?(@.type=="Failed")].status}' 2>/dev/null || true)
                 if [ "$job_status" = "True" ]; then
                   echo "[applier] Job completed successfully"
-                  # Get the pod logs to check for successful completion
-                  pod_name=$(kubectl get pods -n monitoring -l job-name="$JOB_NAME" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")
-                  if [ -n "$pod_name" ]; then
-                    echo "[applier] Checking logs from pod $pod_name"
-                    logs=$(kubectl logs -n monitoring "$pod_name" 2>/dev/null || echo "")
-                    # Check for pattern "cmd gst_single [iteration=1, pid=*] completed successfully"
-                    if echo "$logs" | grep -qE "cmd gst_single \[iteration=1, pid=[0-9]+\] completed successfully"; then
-                      echo "[applier] RVS test PASSED - gst_single completed successfully"
-                      result="pass"
-                    else
-                      echo "[applier] RVS test FAILED - 'cmd gst_single completed successfully' not found in logs"
-                      result="fail"
-                    fi
+                  logs=$(kubectl logs -n monitoring "job/$JOB_NAME" 2>/dev/null || true)
+                  # grep -c reads all input; grep -q could stop early and fail the pipe under pipefail
+                  ok_count=$(echo "$logs" | grep -cE "cmd gst_single \[iteration=1, pid=[0-9]+\] completed successfully" || true)
+                  if [ "${ok_count:-0}" -gt 0 ]; then
+                    echo "[applier] RVS test PASSED - gst_single completed successfully"
+                    result=pass
                   else
-                    echo "[applier] Could not find pod for job"
-                    result="fail"
+                    echo "[applier] RVS test FAILED - 'cmd gst_single completed successfully' not found in logs"
+                    result=fail
                   fi
                   break
                 elif [ "$job_failed" = "True" ]; then
                   echo "[applier] Job failed"
-                  result="fail"
+                  logs=$(kubectl logs -n monitoring "job/$JOB_NAME" 2>/dev/null || true)
+                  result=fail
                   break
                 fi
-                
                 sleep 10
               done
-              
-              echo "[applier] Result for $JOB_NAME: $result"
-              echo "[applier] Test node: $test_node"
-              
-              # Label the node with test results
-              timestamp=$(date -u +%Y-%m-%dT%H-%M-%SZ)
-              echo "[applier] Labeling node $test_node with oke.oraclecloud.com/active-health-checks-rvs=$result"
-              kubectl label node "$test_node" "oke.oraclecloud.com/active-health-checks-rvs=$result" --overwrite
-              echo "[applier] Labeling node $test_node with oke.oraclecloud.com/active-health-checks-rvs-last-run=$timestamp"
-              kubectl label node "$test_node" "oke.oraclecloud.com/active-health-checks-rvs-last-run=$timestamp" --overwrite
-              
-              # Clean up the ConfigMap
-              echo "[applier] Cleaning up ConfigMap rvs-config-$JOB_NAME"
-              kubectl delete configmap -n monitoring "rvs-config-$JOB_NAME" --ignore-not-found=true
-              
-              if [ "$result" = "fail" ]; then
-                echo "[applier] RVS test failed but node has been labeled"
-                exit 0
+
+              # A preempted test pod can exit 0 and be deleted, so the Job ends with no test output to judge
+              if [ "$result" = "fail" ] && [ -z "${logs:-}" ]; then
+                preempted=$(kubectl get events -n monitoring --field-selector reason=Preempted -o jsonpath='{range .items[*]}{.involvedObject.name}{"\n"}{end}' 2>/dev/null | grep -c "^$JOB_NAME-" || true)
+                if [ "${preempted:-0}" -gt 0 ]; then
+                  echo "[applier] The test pod was preempted, so the result is not counted"
+                  result=timeout
+                fi
               fi
-              
-              echo "[applier] RVS test completed successfully"
 
+              # A test that never finished says nothing about the node. Record the attempt so the next run picks another node.
+              if [ -z "$result" ]; then
+                echo "[applier] Timed out waiting for Job $JOB_NAME; deleting it"
+                kubectl delete job -n monitoring "$JOB_NAME" --ignore-not-found --wait=false
+                result=timeout
+              fi
+              echo "[applier] Result for $JOB_NAME: $result"
 
+              timestamp=$(date -u +%Y-%m-%dT%H-%M-%SZ)
+              echo "[applier] Labeling node $test_node with $LABEL=$result and $LABEL-last-run=$timestamp"
+              kubectl label node "$test_node" "$LABEL=$result" "$LABEL-last-run=$timestamp" --overwrite
+
+              if [ "$result" = "fail" ]; then
+                # Keep the test output in this log; a failed run is kept by failedJobsHistoryLimit
+                echo "[applier] Last 40 lines of the RVS log:"
+                kubectl logs -n monitoring "job/$JOB_NAME" --tail=40 2>/dev/null || true
+                exit 1
+              fi
+              echo "[applier] RVS test completed with result: $result"
