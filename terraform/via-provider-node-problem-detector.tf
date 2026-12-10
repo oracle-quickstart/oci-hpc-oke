@@ -31,27 +31,7 @@ resource "helm_release" "node_problem_detector_nvidia" {
   version    = var.node_problem_detector_chart_version
   values = [
     file("${path.module}/files/node-problem-detector/values.yaml"),
-    file("${path.module}/files/node-problem-detector/values-nvidia.yaml"),
-  ]
-  set = [
-    {
-      name  = "env[0].name"
-      value = "OKE_NPD_NVIDIA_NON_RDMA_SHAPES_B64"
-    },
-    {
-      name  = "env[0].value"
-      value = base64encode(jsonencode(var.node_problem_detector_nvidia_non_rdma_shapes))
-      type  = "string"
-    },
-    {
-      name  = "env[1].name"
-      value = "OKE_NPD_NVIDIA_NON_NVLINK_SHAPES_B64"
-    },
-    {
-      name  = "env[1].value"
-      value = base64encode(jsonencode(var.node_problem_detector_nvidia_non_nvlink_shapes))
-      type  = "string"
-    },
+    local.npd_nvidia_values,
   ]
   create_namespace  = true
   recreate_pods     = true

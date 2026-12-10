@@ -75,7 +75,7 @@ NPD limits how many checks run at once to avoid overloading the node.
 The exact monitor definitions are in:
 
 - `terraform/files/node-problem-detector/values-amd.yaml`
-- `terraform/files/node-problem-detector/values-nvidia.yaml`
+- `terraform/files/node-problem-detector/values-nvidia.yaml.tftpl`
 
 ## Running with the GPU Health Monitoring Add-on
 
@@ -230,13 +230,21 @@ helm upgrade --install gpu-rdma-node-problem-detector-amd \
 
 ### NVIDIA
 
+Render the NVIDIA values template from the Terraform shape variables:
+
+```bash
+printf '%s\n' 'local.npd_nvidia_values' | \
+  terraform -chdir=terraform console -var='fss_ad=manual-render' | \
+  sed '1d;$d' > /tmp/oke-npd-values-nvidia.yaml
+```
+
 ```bash
 helm upgrade --install gpu-rdma-node-problem-detector-nvidia \
   oci://ghcr.io/deliveryhero/helm-charts/node-problem-detector \
   --version 2.4.2 \
   --namespace monitoring \
   --values terraform/files/node-problem-detector/values.yaml \
-  --values terraform/files/node-problem-detector/values-nvidia.yaml \
+  --values /tmp/oke-npd-values-nvidia.yaml \
   --wait
 ```
 

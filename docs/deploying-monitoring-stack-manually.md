@@ -353,12 +353,18 @@ helm upgrade --install gpu-rdma-node-problem-detector-amd \
 NVIDIA:
 
 ```bash
+printf '%s\n' 'local.npd_nvidia_values' | \
+  terraform -chdir=terraform console -var='fss_ad=manual-render' | \
+  sed '1d;$d' > /tmp/oke-npd-values-nvidia.yaml
+```
+
+```bash
 helm upgrade --install gpu-rdma-node-problem-detector-nvidia \
   oci://ghcr.io/deliveryhero/helm-charts/node-problem-detector \
   --version 2.4.2 \
   --namespace ${MONITORING_NAMESPACE} \
   --values terraform/files/node-problem-detector/values.yaml \
-  --values terraform/files/node-problem-detector/values-nvidia.yaml \
+  --values /tmp/oke-npd-values-nvidia.yaml \
   --wait
 ```
 
@@ -1137,12 +1143,18 @@ helm upgrade --install gpu-rdma-node-problem-detector-amd \
 NVIDIA:
 
 ```bash
+printf '%s\n' 'local.npd_nvidia_values' | \
+  terraform -chdir=terraform console -var='fss_ad=manual-render' | \
+  sed '1d;$d' > /tmp/oke-npd-values-nvidia.yaml
+```
+
+```bash
 helm upgrade --install gpu-rdma-node-problem-detector-nvidia \
   oci://ghcr.io/deliveryhero/helm-charts/node-problem-detector \
   --version 2.4.2 \
   --namespace ${MONITORING_NAMESPACE} \
   --values terraform/files/node-problem-detector/values.yaml \
-  --values terraform/files/node-problem-detector/values-nvidia.yaml \
+  --values /tmp/oke-npd-values-nvidia.yaml \
   --wait
 ```
 

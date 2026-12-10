@@ -258,15 +258,11 @@ module "node_problem_detector_nvidia" {
     "--force",
     "--dependency-update",
     "--history-max 1",
-    "--set-string 'env[0].name=OKE_NPD_NVIDIA_NON_RDMA_SHAPES_B64'",
-    "--set-string 'env[0].value=${base64encode(jsonencode(var.node_problem_detector_nvidia_non_rdma_shapes))}'",
-    "--set-string 'env[1].name=OKE_NPD_NVIDIA_NON_NVLINK_SHAPES_B64'",
-    "--set-string 'env[1].value=${base64encode(jsonencode(var.node_problem_detector_nvidia_non_nvlink_shapes))}'",
   ]
   post_deployment_commands = []
 
   helm_template_values_override = file("${path.module}/files/node-problem-detector/values.yaml")
-  helm_user_values_override     = file("${path.module}/files/node-problem-detector/values-nvidia.yaml")
+  helm_user_values_override     = local.npd_nvidia_values
 
   depends_on = [module.kube_prometheus_stack]
 }
