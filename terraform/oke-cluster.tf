@@ -103,25 +103,13 @@ locals {
 
   nsgs = merge(
     {
-      bastion = var.create_bastion ? { create = local.nsg_create_default } : { create = "never" }
-      operator = merge(
-        var.create_operator ? { create = local.nsg_create_default } : { create = "never" },
-        var.create_operator && var.create_lustre ? {
-          rules = {
-            "Allow ingress from Lustre to OKE Operator" = {
-              protocol = local.tcp_protocol, source_port_min = 512, source_port_max = 1023, destination_port_min = 988, destination_port_max = 988, source = "lustre", source_type = local.rule_type_nsg,
-            },
-            "Allow egress from Operator to Lustre" = {
-              protocol = local.tcp_protocol, source_port_min = 512, source_port_max = 1023, destination_port_min = 988, destination_port_max = 988, destination = "lustre", destination_type = local.rule_type_nsg,
-            }
-          }
-        } : {}
-      )
-      int_lb  = { create = local.nsg_create_default }
-      pub_lb  = { create = local.nsg_create_default }
-      cp      = { create = local.nsg_create_default }
-      workers = { create = local.nsg_create_default }
-      pods    = { create = local.nsg_create_default }
+      bastion  = var.create_bastion ? { create = local.nsg_create_default } : { create = "never" }
+      operator = var.create_operator ? { create = local.nsg_create_default } : { create = "never" }
+      int_lb   = { create = local.nsg_create_default }
+      pub_lb   = { create = local.nsg_create_default }
+      cp       = { create = local.nsg_create_default }
+      workers  = { create = local.nsg_create_default }
+      pods     = { create = local.nsg_create_default }
     },
     # Lustre is a custom NSG, so it has to be left out of the map entirely
     # rather than marked "never": the module reports "n/a" as the ID of a
@@ -329,7 +317,7 @@ data "oci_core_image" "operator_selected" {
 
 module "oke" {
   source  = "oracle-terraform-modules/oke/oci"
-  version = "5.5.3"
+  version = "5.5.4"
 
   providers = { oci.home = oci.home }
 
@@ -419,6 +407,15 @@ module "oke" {
   subnets                           = local.subnets
   nsgs                              = local.nsgs
   use_stateless_rules               = var.use_stateless_rules
+
+  allow_rules_operator = var.create_operator && var.create_lustre ? {
+    "Allow ingress from Lustre to OKE Operator" = {
+      protocol = local.tcp_protocol, source_port_min = 512, source_port_max = 1023, destination_port_min = 988, destination_port_max = 988, source = "lustre", source_type = local.rule_type_nsg,
+    }
+    "Allow egress from Operator to Lustre" = {
+      protocol = local.tcp_protocol, source_port_min = 512, source_port_max = 1023, destination_port_min = 988, destination_port_max = 988, destination = "lustre", destination_type = local.rule_type_nsg,
+    }
+  } : {}
 
   allow_rules_internal_lb = {
     "Allow TCP ingress to internal load balancers from internal VCN/DRG" = {

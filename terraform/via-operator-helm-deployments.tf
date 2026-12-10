@@ -254,11 +254,7 @@ module "node_problem_detector_nvidia" {
     "export PATH=$PATH:/home/${local.operator_user}/bin",
     "export OCI_CLI_AUTH=instance_principal"
   ]
-  deployment_extra_args = [
-    "--force",
-    "--dependency-update",
-    "--history-max 1",
-  ]
+  deployment_extra_args    = ["--force", "--dependency-update", "--history-max 1"]
   post_deployment_commands = []
 
   helm_template_values_override = file("${path.module}/files/node-problem-detector/values.yaml")

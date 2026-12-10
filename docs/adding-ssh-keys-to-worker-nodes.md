@@ -81,7 +81,7 @@ spec:
             echo "$latest" | tee "$homepath"/.ssh/authorized_keys
           fi
           while :; do [[ "$exit" -gt 0 ]] && break; sleep 1; done
-        image: ghcr.io/oracle/oraclelinux:9
+        image: ghcr.io/oracle/oraclelinux@sha256:37d7485829b02f6a3fe205c6ceab12807dcf0217b87c65a35092eea955adefe1 # oraclelinux:9
         name: authorized-ssh-keys
         resources:
           requests:
@@ -98,6 +98,9 @@ spec:
         - { name: root, mountPath: /host }
         - { name: authorized-ssh-keys, mountPath: /authorized }
 ```
+
+> [!NOTE]
+> The example references the `oraclelinux:9` image by its sha256 digest. To use a newer build, replace the digest with the current digest of `ghcr.io/oracle/oraclelinux:9`.
 
 Apply the DaemonSet:
 

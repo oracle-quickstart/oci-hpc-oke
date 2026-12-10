@@ -10,7 +10,9 @@ deploy:
   image:
     repository: astral/uv
     pullPolicy: IfNotPresent
-    tag: "alpine"
+    tag: "0.13.13-alpine"
+    # Takes precedence over tag. Update both together.
+    digest: "sha256:d5f4719a244ddd549bc32a652ccbece5bb7773507e2d140a1f77092609326dbb"
   
   affinity: {}
 

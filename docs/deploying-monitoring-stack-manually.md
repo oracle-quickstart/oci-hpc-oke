@@ -1387,6 +1387,7 @@ kubectl get configmaps -n ${MONITORING_NAMESPACE} -l grafana_alert=1
    image:
      repository: iad.ocir.io/idxzjcdglx2s/oke-npd
      tag: v1.36.0-1
+     digest: sha256:fb40dff385bd4da8714d5a347293ea1348e4beb817b39c3e6e9d42569c0e7741
    ```
 
 3. Check the vendor-specific release and DaemonSet:

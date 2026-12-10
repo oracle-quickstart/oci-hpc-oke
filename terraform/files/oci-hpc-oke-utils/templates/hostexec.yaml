@@ -60,7 +60,7 @@ spec:
             type: Directory
       containers:
         - name: hostexec
-          image: "{{ .Values.hostexec.image.repository }}:{{ .Values.hostexec.image.tag }}"
+          image: "{{ .Values.hostexec.image.repository }}{{ if .Values.hostexec.image.digest }}@{{ .Values.hostexec.image.digest }}{{ else }}:{{ .Values.hostexec.image.tag }}{{ end }}"
           imagePullPolicy: {{ .Values.hostexec.image.pullPolicy }}
           command: ["/bin/bash", "/scripts/runner.sh"]
           env:
