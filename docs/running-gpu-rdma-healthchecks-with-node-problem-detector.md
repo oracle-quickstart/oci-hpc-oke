@@ -59,7 +59,7 @@ Run all commands from the repository root.
 
 Some checks return a passing result when they do not apply to the current shape. The vendor-specific monitor configuration prevents AMD-only and NVIDIA-only checks from running on the wrong vendor.
 
-The NVIDIA wrapper reads `node_problem_detector_nvidia_non_rdma_shapes` and `node_problem_detector_nvidia_non_nvlink_shapes` from the Helm environment. For a listed shape, the wrapper returns `OK` before it starts the related RDMA or NVLink command. NPD then sets the related problem condition to `False`. If the wrapper cannot read the shape or the applicable shape list, it returns `Unknown`.
+Terraform reads the NVIDIA shape exclusions from `nvidia-shape-exclusions.yaml` and adds them to the Helm environment. For a listed shape, the wrapper returns `OK` before it starts the related RDMA or NVLink command. NPD then sets the related problem condition to `False`. If the wrapper cannot read the shape or the applicable shape list, it returns `Unknown`.
 
 The B300 and GB300 RDMA checks use OCI host metadata to identify multi-plane nodes. A `planes` value of `0` or `1` means a single-plane node. If the required metadata is unavailable or invalid, the check returns `Unknown`. Other GPU shapes do not depend on this metadata.
 
@@ -75,6 +75,7 @@ NPD limits how many checks run at once to avoid overloading the node.
 The exact monitor definitions are in:
 
 - `terraform/files/node-problem-detector/values-amd.yaml`
+- `terraform/files/node-problem-detector/nvidia-shape-exclusions.yaml`
 - `terraform/files/node-problem-detector/values-nvidia.yaml.tftpl`
 
 ## Running with the GPU Health Monitoring Add-on
@@ -230,7 +231,7 @@ helm upgrade --install gpu-rdma-node-problem-detector-amd \
 
 ### NVIDIA
 
-Render the NVIDIA values template from the Terraform shape variables:
+Render the NVIDIA values template from the shape-exclusion configuration:
 
 ```bash
 printf '%s\n' 'local.npd_nvidia_values' | \
