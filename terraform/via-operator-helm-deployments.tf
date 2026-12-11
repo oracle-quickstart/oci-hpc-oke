@@ -258,7 +258,7 @@ module "node_problem_detector_nvidia" {
   post_deployment_commands = []
 
   helm_template_values_override = file("${path.module}/files/node-problem-detector/values.yaml")
-  helm_user_values_override     = file("${path.module}/files/node-problem-detector/values-nvidia.yaml")
+  helm_user_values_override     = local.npd_nvidia_values
 
   depends_on = [module.kube_prometheus_stack]
 }

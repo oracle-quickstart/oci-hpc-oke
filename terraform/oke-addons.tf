@@ -378,6 +378,12 @@ locals {
   # NPD conditions per GPU vendor, for the node health recording rules.
   npd_amd_conditions    = "CpuProfile|GpuBadPages|GpuBus|GpuCount|GpuEcc|GpuPcie|IpAddress|OcaVersion|RdmaGidIndex|RdmaLink|RdmaLinkFlapping|RdmaOcaPlugins|RdmaRttcc|RdmaWpaAuth|Rocminfo"
   npd_nvidia_conditions = "CpuProfile|DcgmiHealth|GpuBus|GpuCount|GpuEcc|GpuFabricMgr|GpuImex|GpuPcie|GpuRowRemap|GpuXid|IpAddress|NvlinkSpeed|OcaVersion|RdmaGidIndex|RdmaLink|RdmaLinkFlapping|RdmaOcaPlugins|RdmaOvsMtu|RdmaRttcc|RdmaVfCounters|RdmaVfRoutes|RdmaWpaAuth"
+  npd_nvidia_shape_exclusions = yamldecode(
+    file("${path.module}/files/node-problem-detector/nvidia-shape-exclusions.yaml")
+  )
+  npd_nvidia_values = templatefile("${path.module}/files/node-problem-detector/values-nvidia.yaml.tftpl", {
+    shape_exclusions = local.npd_nvidia_shape_exclusions
+  })
 
   managed_addon_gate_enabled = anytrue([
     var.deploy_node_feature_discovery,

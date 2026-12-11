@@ -31,7 +31,7 @@ resource "helm_release" "node_problem_detector_nvidia" {
   version    = var.node_problem_detector_chart_version
   values = [
     file("${path.module}/files/node-problem-detector/values.yaml"),
-    file("${path.module}/files/node-problem-detector/values-nvidia.yaml"),
+    local.npd_nvidia_values,
   ]
   create_namespace  = true
   recreate_pods     = true

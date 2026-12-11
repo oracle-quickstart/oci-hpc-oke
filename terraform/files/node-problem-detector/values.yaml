@@ -598,7 +598,83 @@ settings:
             }
           ]
         }
+    oke_shape_gate.py: |
+        #!/usr/bin/env python3
+        import argparse
+        import json
+        import sys
+        import urllib.request
+        from pathlib import Path
 
+        SKIP = 0
+        RUN = 1
+        UNKNOWN = 2
+        RDMA_CHECKS = {
+            "rdmalink-stat",
+            "rdmalink-flap",
+            "wpa-auth",
+            "rttcc-stat",
+            "ip-address",
+            "rdma-vf-routes",
+            "rdma-vf-counters",
+            "instance-rdma-plugins",
+            "rdma-gid-index",
+            "rdma-ovs-mtu",
+            "imex",
+        }
+
+        CONFIG_PATH = Path(__file__).with_name("nvidia-shape-exclusions.json")
+        CHECK_GATES = {
+            **{check: ("non_rdma", "RDMA") for check in RDMA_CHECKS},
+            "nvlink-speed": ("non_nvlink", "NVLink"),
+        }
+
+        def load_shapes(config_key, feature):
+            with CONFIG_PATH.open(encoding="utf-8") as config_file:
+                config = json.load(config_file)
+            shapes = config.get(config_key)
+            if not isinstance(shapes, list) or not all(isinstance(shape, str) for shape in shapes):
+                raise ValueError(f"the non-{feature} shape configuration must contain a JSON list of strings")
+            return set(shapes)
+
+        def get_shape():
+            request = urllib.request.Request(
+                "http://169.254.169.254/opc/v2/instance/",
+                headers={"Authorization": "Bearer Oracle"},
+            )
+            with urllib.request.urlopen(request, timeout=2) as response:
+                metadata = json.load(response)
+            shape = metadata.get("shape")
+            if not isinstance(shape, str) or not shape:
+                raise ValueError("instance metadata did not contain a shape")
+            return shape
+
+        def main():
+            parser = argparse.ArgumentParser()
+            parser.add_argument("--check", required=True)
+            args = parser.parse_args()
+
+            gate = CHECK_GATES.get(args.check)
+            if gate is None:
+                return RUN
+
+            config_key, feature = gate
+
+            try:
+                excluded_shapes = load_shapes(config_key, feature)
+                shape = get_shape()
+            except (OSError, ValueError, json.JSONDecodeError) as error:
+                print(f"HealthcheckUnknown:: Cannot classify the node shape: {error}")
+                return UNKNOWN
+
+            if shape in excluded_shapes:
+                print(f"{args.check}: OK because {feature} does not apply to shape {shape}")
+                return SKIP
+
+            return RUN
+
+        if __name__ == "__main__":
+            sys.exit(main())
 
     oke_healthcheck.sh: |
         #!/bin/bash
@@ -730,6 +806,27 @@ settings:
                     return 1
                 fi
             done
+
+            src=/custom-config/oke_shape_gate.py
+            dst=$scripts_dir/oke_shape_gate.py
+            tmp=$scripts_dir/.oke_shape_gate.py.tmp.$$
+            if ! cp "$src" "$tmp" || ! mv -f "$tmp" "$dst"; then
+                rm -f "$tmp"
+                return 1
+            fi
+
+            src=/custom-config/nvidia-shape-exclusions.json
+            dst=$scripts_dir/nvidia-shape-exclusions.json
+            if [ -f "$src" ]; then
+                tmp=$scripts_dir/.nvidia-shape-exclusions.json.tmp.$$
+                if ! cp "$src" "$tmp" || ! mv -f "$tmp" "$dst"; then
+                    rm -f "$tmp"
+                    return 1
+                fi
+            else
+                rm -f "$dst"
+            fi
+
         }
 
         install -d -m 0700 "$run_dir" "$bin_dir" "$cache_dir" "$log_dir" "$container_state_dir" "$scripts_dir" || exit "$UNKNOWN"
@@ -759,17 +856,38 @@ settings:
         host_scripts_dir=${scripts_dir#/host}
         host_uv_path=${uv_path#/host}
         work_log="$work_dir/output.log"
-        if nsenter -n/host/proc/1/ns/net \
-            chroot /host \
-            env UV_CACHE_DIR=/var/cache/oke-npd/uv \
-            "$host_uv_path" run \
-            "$host_scripts_dir/check_gpu_setup.py" \
-            --dry-run \
-            "--$healthcheck_type" >"$work_log" 2>&1
-        then
+        shape_gate_rc=$NONOK
+        if [ -f "$scripts_dir/nvidia-shape-exclusions.json" ]; then
+            if nsenter -n/host/proc/1/ns/net \
+                chroot /host \
+                env UV_CACHE_DIR=/var/cache/oke-npd/uv \
+                "$host_uv_path" run \
+                "$host_scripts_dir/oke_shape_gate.py" \
+                --check "$healthcheck_type" >"$work_log" 2>&1
+            then
+                shape_gate_rc=$OK
+            else
+                shape_gate_rc=$?
+            fi
+        fi
+
+        if [ "$shape_gate_rc" -eq "$OK" ]; then
             command_rc=$OK
+        elif [ "$shape_gate_rc" -eq "$NONOK" ]; then
+            if nsenter -n/host/proc/1/ns/net \
+                chroot /host \
+                env UV_CACHE_DIR=/var/cache/oke-npd/uv \
+                "$host_uv_path" run \
+                "$host_scripts_dir/check_gpu_setup.py" \
+                --dry-run \
+                "--$healthcheck_type" >"$work_log" 2>&1
+            then
+                command_rc=$OK
+            else
+                command_rc=$?
+            fi
         else
-            command_rc=$?
+            command_rc=$UNKNOWN
         fi
 
         log_tmp=$(mktemp "$log_dir/.latest-${healthcheck_type}.XXXXXX") || exit "$UNKNOWN"
@@ -938,6 +1056,18 @@ affinity:
               - VM.GPU.A10.1
               - VM.GPU.A10.2
               - VM.GPU.A100.80G.1
+              - VM.GPU.A100.80G.2
+              - VM.GPU.A100.80G.4
+              - VM.GPU.A100.40G.1
+              - VM.GPU.A100.40G.2
+              - VM.GPU.A100.40G.4
+              - VM.GPU.A100.B40G.1
+              - VM.GPU.A100.B40G.2
+              - VM.GPU.A100.B40G.4
+              - VM.GPU3.1
+              - VM.GPU3.2
+              - VM.GPU3.4
+              - VM.GPU2.1
               - BM.GPU.H200.8
               - BM.GPU.RTXPRO.8
               - BM.GPU.B200.8

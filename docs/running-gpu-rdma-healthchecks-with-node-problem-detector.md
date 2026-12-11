@@ -59,6 +59,8 @@ Run all commands from the repository root.
 
 Some checks return a passing result when they do not apply to the current shape. The vendor-specific monitor configuration prevents AMD-only and NVIDIA-only checks from running on the wrong vendor.
 
+Terraform reads the NVIDIA shape exclusions from `nvidia-shape-exclusions.yaml` and renders them into the NPD ConfigMap. The health-check wrapper stages this configuration with the shape-gate script. For a listed shape, the wrapper returns `OK` before it starts the related RDMA or NVLink command. NPD then sets the related problem condition to `False`. If the wrapper cannot read the shape or the applicable shape list, it returns `Unknown`.
+
 The B300 and GB300 RDMA checks use OCI host metadata to identify multi-plane nodes. A `planes` value of `0` or `1` means a single-plane node. If the required metadata is unavailable or invalid, the check returns `Unknown`. Other GPU shapes do not depend on this metadata.
 
 ## Check Schedule
@@ -73,7 +75,8 @@ NPD limits how many checks run at once to avoid overloading the node.
 The exact monitor definitions are in:
 
 - `terraform/files/node-problem-detector/values-amd.yaml`
-- `terraform/files/node-problem-detector/values-nvidia.yaml`
+- `terraform/files/node-problem-detector/nvidia-shape-exclusions.yaml`
+- `terraform/files/node-problem-detector/values-nvidia.yaml.tftpl`
 
 ## Running with the GPU Health Monitoring Add-on
 
@@ -141,7 +144,7 @@ The wrapper and Python health checker use three results:
 
 | Exit code | Result | Node condition status |
 |---:|---|---|
-| `0` | The check ran and passed | `False` |
+| `0` | The check passed or does not apply to the shape | `False` |
 | `1` | The check ran and found a confirmed problem | `True` |
 | `2` | The result is unavailable or unreliable | `Unknown` |
 
@@ -228,13 +231,21 @@ helm upgrade --install gpu-rdma-node-problem-detector-amd \
 
 ### NVIDIA
 
+Render the NVIDIA values template from the shape-exclusion configuration:
+
+```bash
+printf '%s\n' 'local.npd_nvidia_values' | \
+  terraform -chdir=terraform console -var='fss_ad=manual-render' | \
+  sed '1d;$d' > /tmp/oke-npd-values-nvidia.yaml
+```
+
 ```bash
 helm upgrade --install gpu-rdma-node-problem-detector-nvidia \
   oci://ghcr.io/deliveryhero/helm-charts/node-problem-detector \
   --version 2.4.2 \
   --namespace monitoring \
   --values terraform/files/node-problem-detector/values.yaml \
-  --values terraform/files/node-problem-detector/values-nvidia.yaml \
+  --values /tmp/oke-npd-values-nvidia.yaml \
   --wait
 ```
 
