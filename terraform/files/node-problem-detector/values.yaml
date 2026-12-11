@@ -601,11 +601,10 @@ settings:
     oke_shape_gate.py: |
         #!/usr/bin/env python3
         import argparse
-        import base64
         import json
-        import os
         import sys
         import urllib.request
+        from pathlib import Path
 
         SKIP = 0
         RUN = 1
@@ -624,16 +623,16 @@ settings:
             "imex",
         }
 
+        CONFIG_PATH = Path(__file__).with_name("nvidia-shape-exclusions.json")
         CHECK_GATES = {
-            **{check: ("OKE_NPD_NVIDIA_NON_RDMA_SHAPES_B64", "RDMA") for check in RDMA_CHECKS},
-            "nvlink-speed": ("OKE_NPD_NVIDIA_NON_NVLINK_SHAPES_B64", "NVLink"),
+            **{check: ("non_rdma", "RDMA") for check in RDMA_CHECKS},
+            "nvlink-speed": ("non_nvlink", "NVLink"),
         }
 
-        def load_shapes(environment_variable, feature):
-            encoded_shapes = os.environ.get(environment_variable, "")
-            if not encoded_shapes:
-                raise ValueError(f"{environment_variable} is empty")
-            shapes = json.loads(base64.b64decode(encoded_shapes, validate=True))
+        def load_shapes(config_key, feature):
+            with CONFIG_PATH.open(encoding="utf-8") as config_file:
+                config = json.load(config_file)
+            shapes = config.get(config_key)
             if not isinstance(shapes, list) or not all(isinstance(shape, str) for shape in shapes):
                 raise ValueError(f"the non-{feature} shape configuration must contain a JSON list of strings")
             return set(shapes)
@@ -659,10 +658,10 @@ settings:
             if gate is None:
                 return RUN
 
-            environment_variable, feature = gate
+            config_key, feature = gate
 
             try:
-                excluded_shapes = load_shapes(environment_variable, feature)
+                excluded_shapes = load_shapes(config_key, feature)
                 shape = get_shape()
             except (OSError, ValueError, json.JSONDecodeError) as error:
                 print(f"HealthcheckUnknown:: Cannot classify the node shape: {error}")
@@ -816,6 +815,18 @@ settings:
                 return 1
             fi
 
+            src=/custom-config/nvidia-shape-exclusions.json
+            dst=$scripts_dir/nvidia-shape-exclusions.json
+            if [ -f "$src" ]; then
+                tmp=$scripts_dir/.nvidia-shape-exclusions.json.tmp.$$
+                if ! cp "$src" "$tmp" || ! mv -f "$tmp" "$dst"; then
+                    rm -f "$tmp"
+                    return 1
+                fi
+            else
+                rm -f "$dst"
+            fi
+
         }
 
         install -d -m 0700 "$run_dir" "$bin_dir" "$cache_dir" "$log_dir" "$container_state_dir" "$scripts_dir" || exit "$UNKNOWN"
@@ -846,13 +857,10 @@ settings:
         host_uv_path=${uv_path#/host}
         work_log="$work_dir/output.log"
         shape_gate_rc=$NONOK
-        if [ -n "${OKE_NPD_NVIDIA_NON_RDMA_SHAPES_B64:-}" ] || [ -n "${OKE_NPD_NVIDIA_NON_NVLINK_SHAPES_B64:-}" ]; then
+        if [ -f "$scripts_dir/nvidia-shape-exclusions.json" ]; then
             if nsenter -n/host/proc/1/ns/net \
                 chroot /host \
-                env \
-                UV_CACHE_DIR=/var/cache/oke-npd/uv \
-                OKE_NPD_NVIDIA_NON_RDMA_SHAPES_B64="$OKE_NPD_NVIDIA_NON_RDMA_SHAPES_B64" \
-                OKE_NPD_NVIDIA_NON_NVLINK_SHAPES_B64="${OKE_NPD_NVIDIA_NON_NVLINK_SHAPES_B64:-}" \
+                env UV_CACHE_DIR=/var/cache/oke-npd/uv \
                 "$host_uv_path" run \
                 "$host_scripts_dir/oke_shape_gate.py" \
                 --check "$healthcheck_type" >"$work_log" 2>&1

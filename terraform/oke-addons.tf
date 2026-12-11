@@ -382,8 +382,7 @@ locals {
     file("${path.module}/files/node-problem-detector/nvidia-shape-exclusions.yaml")
   )
   npd_nvidia_values = templatefile("${path.module}/files/node-problem-detector/values-nvidia.yaml.tftpl", {
-    non_rdma_shapes   = local.npd_nvidia_shape_exclusions.non_rdma
-    non_nvlink_shapes = local.npd_nvidia_shape_exclusions.non_nvlink
+    shape_exclusions = local.npd_nvidia_shape_exclusions
   })
 
   managed_addon_gate_enabled = anytrue([

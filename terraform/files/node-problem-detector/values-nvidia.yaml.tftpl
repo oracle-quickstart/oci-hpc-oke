@@ -1,14 +1,10 @@
 nameOverride: gpu-rdma-node-problem-detector-nvidia
 fullnameOverride: gpu-rdma-node-problem-detector-nvidia
 
-env:
-  - name: OKE_NPD_NVIDIA_NON_RDMA_SHAPES_B64
-    value: ${base64encode(jsonencode(non_rdma_shapes))}
-  - name: OKE_NPD_NVIDIA_NON_NVLINK_SHAPES_B64
-    value: ${base64encode(jsonencode(non_nvlink_shapes))}
-
 settings:
   custom_monitor_definitions:
+    nvidia-shape-exclusions.json: |
+      ${jsonencode(shape_exclusions)}
     oke-nvidia-fast.json: |
       {
         "plugin": "custom",
