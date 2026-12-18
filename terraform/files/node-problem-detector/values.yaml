@@ -801,7 +801,7 @@ settings:
             set -- /config/healthchecks-*.whl
             if [ -f "$1" ]; then
                 [ "$#" -eq 1 ] || return 1
-                checker=(--no-project --python '>=3.10' --with "$host_scripts_dir/${1##*/}" check_gpu_setup --npd)
+                checker=(--no-project --python '>=3.10' --with "$host_scripts_dir/${1##*/}" check_gpu_setup)
             else
                 # Images before wheel packaging ship standalone scripts.
                 set -- /config/{check_gpu_setup.py,gpu_bw_test.py,rdma_gid_index.py,rdma_link_flapping.py,shared_logging.py,xid_checker.py,xid_catalog_data.json}
@@ -995,7 +995,7 @@ image:
   repository: iad.ocir.io/idxzjcdglx2s/oke-npd
   tag: v1.36.0-2
   # image.digest -- the image digest. If given it takes precedence over a given tag.
-  digest: "sha256:48509e82cd564740959d56585e641f62210473bf5f07bd3bc838f048ef8436d4"
+  digest: "sha256:a3488113ac13c5b644efc2df2df9c0bc75ee898aaf98994960d4f3a86117c68a"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
