@@ -38,6 +38,9 @@ Memory encryption defaults to off and is set at worker launch. To change
 encryption for existing workers, launch replacement workers. See
 [OCI Confidential Computing](https://docs.oracle.com/en-us/iaas/Content/Compute/References/confidential_compute.htm).
 
+After deployment, open a GPU worker instance in OCI Compute. Under
+**Launch options**, confirm that **Confidential computing** is **Enabled**.
+
 ### Access the Cluster
 
 You can [access the cluster locally](https://docs.oracle.com/en-us/iaas/Content/ContEng/Tasks/contengdownloadkubeconfigfile.htm) by downloading the `kubeconfig` file.
