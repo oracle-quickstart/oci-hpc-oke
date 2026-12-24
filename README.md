@@ -25,6 +25,19 @@ You can easily deploy the cluster with the **Deploy to Oracle Cloud** button bel
 
 [![Deploy to Oracle Cloud](https://oci-resourcemanager-plugin.plugins.oci.oraclecloud.com/latest/deploy-to-oracle-cloud.svg)](https://cloud.oracle.com/resourcemanager/stacks/create?zipUrl=https://github.com/oracle-quickstart/oci-hpc-oke/releases/latest/download/oke-gpu-rdma-quickstart.zip)
 
+### Confidential Computing for GPU workers
+
+For a GPU with RDMA worker pool on `BM.GPU.B200.8` or `BM.GPU.B300.8`,
+select **Use Cluster Network** in the pool's advanced options, then select
+**Enable Confidential Computing**. With Terraform, set
+`worker_rdma_enabled`, `worker_rdma_use_cluster_network`, and
+`worker_rdma_confidential_compute` to `true`. Choose an Ubuntu-based custom
+image compatible with the shape and confidential computing.
+
+Memory encryption defaults to off and is set at worker launch. To change
+encryption for existing workers, launch replacement workers. See
+[OCI Confidential Computing](https://docs.oracle.com/en-us/iaas/Content/Compute/References/confidential_compute.htm).
+
 ### Access the Cluster
 
 You can [access the cluster locally](https://docs.oracle.com/en-us/iaas/Content/ContEng/Tasks/contengdownloadkubeconfigfile.htm) by downloading the `kubeconfig` file.
