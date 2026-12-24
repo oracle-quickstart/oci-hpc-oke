@@ -295,6 +295,7 @@ variableGroups:
       - worker_rdma_image_custom_id
       - worker_rdma_advanced_options
       - worker_rdma_use_cluster_network
+      - worker_rdma_confidential_compute
       - worker_rdma_use_host_group
       - worker_rdma_host_group_id
       - worker_rdma_use_existing_compute_cluster
@@ -2294,6 +2295,22 @@ variables:
       and:
         - ${worker_rdma_enabled}
         - ${worker_rdma_advanced_options}
+  worker_rdma_confidential_compute:
+    title: Enable Confidential Computing
+    description: Enable memory encryption at launch for supported GPU workers in a self-managed Cluster Network. To change encryption on existing workers, launch replacement workers.
+    type: boolean
+    default: false
+    visible:
+      and:
+        - ${worker_rdma_enabled}
+        - ${worker_rdma_use_cluster_network}
+        - or:
+          - eq:
+            - ${worker_rdma_shape}
+            - BM.GPU.B200.8
+          - eq:
+            - ${worker_rdma_shape}
+            - BM.GPU.B300.8
   worker_rdma_use_host_group:
     title: Use host group
     description: Place the GPU with RDMA worker pool in an existing host group.

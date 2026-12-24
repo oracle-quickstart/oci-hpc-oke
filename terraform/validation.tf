@@ -321,6 +321,22 @@ resource "null_resource" "validate_worker_rdma_image" {
   }
 }
 
+resource "null_resource" "validate_worker_rdma_confidential_compute" {
+  count = var.worker_rdma_confidential_compute ? 1 : 0
+
+  lifecycle {
+    precondition {
+      condition     = var.worker_rdma_enabled && var.worker_rdma_use_cluster_network
+      error_message = "Confidential Computing requires an enabled GPU with RDMA pool with Use Cluster Network selected."
+    }
+
+    precondition {
+      condition     = contains(["BM.GPU.B200.8", "BM.GPU.B300.8"], var.worker_rdma_shape)
+      error_message = "Confidential Computing requires BM.GPU.B200.8 or BM.GPU.B300.8 for the GPU with RDMA worker pool."
+    }
+  }
+}
+
 resource "null_resource" "validate_worker_rdma_compute_cluster" {
   count = var.worker_rdma_enabled && !var.worker_rdma_use_cluster_network && var.worker_rdma_use_existing_compute_cluster ? 1 : 0
 

@@ -993,6 +993,12 @@ variable "worker_rdma_kubernetes_version" {
   type        = string
 }
 variable "worker_rdma_use_cluster_network" { default = false }
+variable "worker_rdma_confidential_compute" {
+  default     = false
+  description = "Enable memory encryption at launch for BM.GPU.B200.8 and BM.GPU.B300.8 workers in a self-managed Cluster Network."
+  type        = bool
+  nullable    = false
+}
 variable "worker_rdma_host_group_id" {
   default     = ""
   description = "OCID of the existing host group for the GPU with RDMA worker pool."

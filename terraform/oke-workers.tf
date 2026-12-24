@@ -299,6 +299,10 @@ locals {
       gva_secondary_vnics = local.use_gva ? {
         pods = { ip_count = local.worker_rdma_gva_ip_count }
       } : {}
+      platform_config = var.worker_rdma_confidential_compute ? {
+        type                         = "GENERIC_BM"
+        is_memory_encryption_enabled = true
+      } : null
       cloud_init = [{ content_type = "text/cloud-config", content = yamlencode(local.cloud_init) }]
       node_metadata = merge(
         { "areLegacyImdsEndpointsDisabled" : var.legacy_imds_endpoints_disabled },
